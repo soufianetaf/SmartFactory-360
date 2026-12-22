@@ -11,6 +11,15 @@ Données synthétiques et **brutes** : aucune n'est nettoyée. Les CSV et les ca
 | `eventstream_historique` | Mesures passées des fours (JSON Lines) | Lakehouse, `Files/landing/capteurs` |
 | `scripts` | Tables SQL, chargement ERP, simulateur temps réel, générateur | Ton ordinateur |
 
+## 0. Recréer les données
+Les données ne sont pas dans Git. Même graine = mêmes fichiers. Depuis la racine du projet :
+
+    pip install -r scripts/requirements-local.txt
+    python scripts/generer.py --sortie .
+
+30 clients changent de ville et 3 produits changent de prix pendant les 14 jours d'incréments (test du SCD 2).
+Ne charge jamais `verite_terrain/` dans Fabric : ce dossier contient les réponses attendues.
+
 ## 1. ERP
 Crée une SQL database dans Fabric et exécute `scripts/01_erp_tables.sql`. Installe « ODBC Driver 18 for SQL Server ». Puis, dans PowerShell :
 
