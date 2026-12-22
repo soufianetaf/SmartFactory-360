@@ -1,0 +1,5 @@
+# Pour envoyer les données vers Fabric depuis ton ordinateur
+numpy
+pandas
+azure-eventhub
+pyodbc
