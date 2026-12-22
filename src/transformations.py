@@ -72,3 +72,46 @@ def nettoyer_qualite(brut: DataFrame, lots: DataFrame) -> tuple[DataFrame, DataF
 def a_rejouer(quarantaine: DataFrame) -> DataFrame:
     """Lignes à retester à chaque exécution : leur lot est peut-être arrivé depuis."""
     return quarantaine.where("motif_rejet = 'LOT_INCONNU'").drop("motif_rejet")
+
+
+def nettoyer_capteurs(brut: DataFrame) -> DataFrame:
+    """Mesures des fours : une ligne par event_id, température en Celsius.
+
+    Les températures vides (ou d'unité inconnue) sont écartées : elles restent visibles dans Bronze.
+    Les messages en retard sont gardés, car on classe selon event_time et non selon l'heure d'arrivée.
+    """
+    celsius = (F.when(F.col("unite") == "C", F.col("temperature"))
+                .when(F.col("unite") == "F", (F.col("temperature") - 32) * 5 / 9))
+    techniques = [c for c in brut.columns if c.startswith("_")]
+    return (_dedoublonner(brut, "event_id")
+            .withColumn("temperature_c", F.round(celsius, 1))
+            .where("temperature_c IS NOT NULL")
+            .select("event_id", "four_id", F.expr("try_cast(event_time AS TIMESTAMP)").alias("event_time"),
+                    "temperature_c", "humidite_pct", "vibration_mm_s",
+                    F.expr("try_cast(ingest_time AS TIMESTAMP)").alias("ingest_time"), *techniques))
+
+
+def surchauffe_par_lot(capteurs: DataFrame, lots: DataFrame, produits: DataFrame,
+                       marge_c: float = 25, pas_min: int = 5) -> DataFrame:
+    """Minutes passées au-dessus de la consigne du produit + marge, pour chaque lot.
+
+    pas_min : minutes entre deux mesures d'un même four ; chaque mesure trop chaude compte pour ce temps.
+    """
+    # Silver garde toutes les versions d'un produit (SCD 2) ; seul le prix change, pas la consigne
+    consignes = produits.dropDuplicates(["produit_id"]).selectExpr(
+        "produit_id", "CAST(temp_consigne_c AS DOUBLE) AS consigne_c")
+    cuissons = lots.selectExpr(
+        "lot_id", "four_id", "produit_id",
+        "CAST(debut_cuisson AS TIMESTAMP) AS debut", "CAST(fin_cuisson AS TIMESTAMP) AS fin"
+    ).join(F.broadcast(consignes), "produit_id", "left")
+
+    m, c = capteurs.alias("m"), cuissons.alias("c")
+    # Début inclus, fin exclue : une mesure prise à 12 h 00 appartient au lot suivant
+    pendant = ((F.col("m.four_id") == F.col("c.four_id"))
+               & (F.col("m.event_time") >= F.col("c.debut")) & (F.col("m.event_time") < F.col("c.fin")))
+    ecart = F.col("m.temperature_c") - F.col("c.consigne_c")
+    return (c.join(m, pendant, "left")
+            .groupBy("c.lot_id", "c.four_id")
+            .agg(F.count("m.event_id").alias("nb_mesures"),
+                 (F.count(F.when(ecart > marge_c, 1)) * pas_min).alias("minutes_surchauffe"),
+                 F.round(F.max(ecart), 1).alias("ecart_max_c")))
