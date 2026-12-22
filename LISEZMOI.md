@@ -45,3 +45,12 @@ Puis envoie (onglet Event Hub > SAS Key Authentication pour les deux valeurs) :
     python scripts/simuler_flux.py --incident F03 --incident-apres 120
 
 Arrête avec Ctrl+C. Ne publie jamais ces valeurs sur GitHub.
+
+## 4. Tests des règles Silver
+Les règles sont dans `src/transformations.py`. Il faut Java 17. Depuis la racine du projet :
+
+    python -m venv .venv
+    .venv\Scripts\python -m pip install -r requirements-dev.txt
+    .venv\Scripts\python -m pytest -q
+
+GitHub Actions lance les mêmes tests à chaque pull request.
