@@ -1,7 +1,7 @@
 """Générateur de données synthétiques SmartFactory 360 (entreprise fictive BriqAtlas).
 
 Même graine + mêmes paramètres = mêmes données.
-Exemple : python generateur/generer.py --sortie data --debut 2026-09-01 --jours 90 --increments 14
+Exemple : python scripts/generer.py --sortie . --debut 2026-09-01 --jours 90 --increments 14
 """
 import argparse
 import json
@@ -41,7 +41,7 @@ def iso(ts):
     return pd.to_datetime(ts).dt.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def generer_referentiels(rng, debut, jours_total):
+def generer_referentiels(rng, debut, jours_total, increments):
     t0 = pd.Timestamp(debut) - pd.Timedelta(days=30)
     usines = pd.DataFrame(USINES, columns=["usine_id", "nom", "ville"])
     fours = pd.DataFrame(
@@ -64,17 +64,21 @@ def generer_referentiels(rng, debut, jours_total):
     })
     clients["updated_at"] = t0
 
-    # Changements datés : ils servent à tester le SCD type 2
+    # Changements datés : ils servent à tester le SCD type 2.
+    # Ils tombent pendant les incréments : le chargement initial ne contient que l'état final,
+    # un changement antérieur y serait donc invisible.
+    fenetre = increments or jours_total
+    debut_fenetre = pd.Timestamp(debut) + pd.Timedelta(days=jours_total - fenetre)
     ev_clients, ev_produits = [], []
     for cid in rng.choice(clients.client_id, 30, replace=False):
         actuelle = clients.loc[clients.client_id == cid, "ville"].iloc[0]
         nouvelle = rng.choice([v for v in VILLES if v != actuelle])
-        ts = pd.Timestamp(debut) + pd.Timedelta(minutes=int(rng.integers(0, jours_total * 1440)))
+        ts = debut_fenetre + pd.Timedelta(minutes=int(rng.integers(0, jours_total * 1440)) % (fenetre * 1440))
         ev_clients.append((cid, str(nouvelle), ts))
     for pid in ["BR08", "BRPA", "HO16"]:
         ancien = produits.loc[produits.produit_id == pid, "prix_vente_mad"].iloc[0]
-        jour = int(rng.integers(jours_total // 3, jours_total))
-        ev_produits.append((pid, round(ancien * 1.06, 2), pd.Timestamp(debut) + pd.Timedelta(days=jour, hours=8)))
+        jour = int(rng.integers(jours_total // 3, jours_total)) % fenetre
+        ev_produits.append((pid, round(ancien * 1.06, 2), debut_fenetre + pd.Timedelta(days=jour, hours=8)))
     return usines, fours, produits, clients, ev_clients, ev_produits
 
 
@@ -280,7 +284,7 @@ def main(argv=None):
     rng, sortie = np.random.default_rng(o.graine), Path(o.sortie)
     debut = date.fromisoformat(o.debut)
     total = o.jours + o.increments
-    usines, fours, produits, clients, ev_c, ev_p = generer_referentiels(rng, debut, total)
+    usines, fours, produits, clients, ev_c, ev_p = generer_referentiels(rng, debut, total, o.increments)
     lots = generer_lots(rng, fours, produits, debut, total)
     commandes, lignes = generer_commandes(rng, clients, produits, ev_p, debut, total)
 
@@ -307,13 +311,13 @@ def main(argv=None):
 
     verite = {k: 0 for k in ["qualite_nb_rejets_illisible", "qualite_nb_rejets_negatif", "qualite_lot_inconnu",
                              "qualite_virgule_decimale", "qualite_date_francaise", "qualite_defaut_mal_ecrit", "qualite_doublon"]}
-    ecrire_qualite(rng, lots, fours, sortie / "fichiers" / "qualite", debut + timedelta(days=o.jours * 2 // 3), verite)
-    verite["maintenance_ordres"] = ecrire_maintenance(rng, lots, sortie / "fichiers" / "maintenance")
+    ecrire_qualite(rng, lots, fours, sortie / "csv" / "qualite", debut + timedelta(days=o.jours * 2 // 3), verite)
+    verite["maintenance_ordres"] = ecrire_maintenance(rng, lots, sortie / "csv" / "maintenance")
 
     capteurs = salir_capteurs(rng, generer_capteurs(rng, lots, produits, o.pas_capteurs), verite)
     for jour, g in capteurs.groupby(capteurs.ingest_time.dt.date):
         g = g.assign(event_time=iso(g.event_time), ingest_time=iso(g.ingest_time))
-        chemin = sortie / "capteurs_historique" / f"date={jour}" / "capteurs.jsonl"
+        chemin = sortie / "eventstream_historique" / f"date={jour}" / "capteurs.jsonl"
         chemin.parent.mkdir(parents=True, exist_ok=True)
         g.to_json(chemin, orient="records", lines=True)
 
