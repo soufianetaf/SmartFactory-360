@@ -1,0 +1,8 @@
+table_source,cle,colonne_watermark,mode,ordre,actif
+usines,usine_id,updated_at,complet,1,1
+fours,four_id,updated_at,complet,1,1
+produits,produit_id,updated_at,incremental,1,1
+clients,client_id,updated_at,incremental,1,1
+commandes,commande_id,updated_at,incremental,2,1
+lignes_commande,ligne_id,updated_at,incremental,2,1
+lots_production,lot_id,updated_at,incremental,2,1
