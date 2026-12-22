@@ -1,0 +1,5 @@
+# Pour lancer les tests en local et dans GitHub Actions
+numpy
+pandas
+pytest
+pyspark>=3.5,<3.6
