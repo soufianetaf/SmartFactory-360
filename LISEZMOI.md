@@ -8,7 +8,7 @@ Données synthétiques et **brutes** : aucune n'est nettoyée. Les CSV et les ca
 | `erp/increments` | 14 jours, un dossier par jour | SQL database, un jour à la fois |
 | `csv/qualite` | Contrôles qualité, un fichier par usine et par jour | Lakehouse, `Files/landing/qualite` |
 | `csv/maintenance` | Ordres de maintenance, un fichier par mois | Lakehouse, `Files/landing/maintenance` |
-| `eventstream_historique` | Mesures passées des fours (JSON Lines) | Lakehouse, `Files/landing/capteurs` |
+| `eventstream_historique` | Mesures passées des fours (JSON Lines) | Lakehouse, `Files/landing/eventstream_historique` |
 | `scripts` | Tables SQL, chargement ERP, simulateur temps réel, générateur | Ton ordinateur |
 
 ## 0. Recréer les données
