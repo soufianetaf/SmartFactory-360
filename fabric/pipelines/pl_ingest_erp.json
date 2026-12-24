@@ -1,0 +1,442 @@
+{
+    "name": "pl_ingest_erp",
+    "objectId": "002905db-b5a3-4a59-b4b5-d5ee960db22d",
+    "properties": {
+        "activities": [
+            {
+                "name": "LireTables",
+                "type": "Lookup",
+                "dependsOn": [],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 0,
+                    "retryIntervalInSeconds": 30,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "source": {
+                        "type": "DataWarehouseSource",
+                        "sqlReaderQuery": "SELECT table_source, colonne_watermark, mode,\n       CONVERT(VARCHAR(19), dernier_watermark, 120) AS dernier_watermark\nFROM ctl.tables WHERE actif = 1 ORDER BY ordre, table_source",
+                        "queryTimeout": "02:00:00",
+                        "partitionOption": "None"
+                    },
+                    "firstRowOnly": false,
+                    "datasetSettings": {
+                        "annotations": [],
+                        "linkedService": {
+                            "name": "wh_gold",
+                            "properties": {
+                                "annotations": [],
+                                "type": "DataWarehouse",
+                                "typeProperties": {
+                                    "endpoint": "hb7lpjrccgsubds4a7skvlmxim-afcs6yxgsngedfyphtot3jaqvi.datawarehouse.fabric.microsoft.com",
+                                    "artifactId": "7fcff3cf-d632-4a40-9b44-f8b55336184c",
+                                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                                }
+                            }
+                        },
+                        "type": "DataWarehouseTable",
+                        "schema": []
+                    }
+                }
+            },
+            {
+                "name": "PourChaqueTable",
+                "type": "ForEach",
+                "dependsOn": [
+                    {
+                        "activity": "LireTables",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "items": {
+                        "value": "@activity('LireTables').output.value",
+                        "type": "Expression"
+                    },
+                    "isSequential": true,
+                    "activities": [
+                        {
+                            "name": "LireMax",
+                            "type": "Lookup",
+                            "dependsOn": [],
+                            "policy": {
+                                "timeout": "0.12:00:00",
+                                "retry": 0,
+                                "retryIntervalInSeconds": 30,
+                                "secureOutput": false,
+                                "secureInput": false
+                            },
+                            "typeProperties": {
+                                "source": {
+                                    "type": "FabricSqlDatabaseSource",
+                                    "sqlReaderQuery": {
+                                        "value": "@concat('SELECT CONVERT(VARCHAR(19), MAX(', item().colonne_watermark, '), 120) AS max_ts FROM erp.', item().table_source)",
+                                        "type": "Expression"
+                                    },
+                                    "queryTimeout": "02:00:00",
+                                    "partitionOption": "None"
+                                },
+                                "datasetSettings": {
+                                    "annotations": [],
+                                    "connectionSettings": {
+                                        "name": "erp_briqatlas",
+                                        "properties": {
+                                            "annotations": [],
+                                            "type": "FabricSqlDatabase",
+                                            "typeProperties": {
+                                                "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa",
+                                                "artifactId": "a06dc80b-5e3f-4c3c-9a27-d79afe14c9c0"
+                                            },
+                                            "externalReferences": {
+                                                "connection": "4e4cc3e6-7826-44c5-9703-e56e84686ed1"
+                                            }
+                                        }
+                                    },
+                                    "type": "FabricSqlDatabaseTable",
+                                    "schema": []
+                                }
+                            }
+                        },
+                        {
+                            "name": "Copier",
+                            "type": "Copy",
+                            "dependsOn": [
+                                {
+                                    "activity": "LireMax",
+                                    "dependencyConditions": [
+                                        "Succeeded"
+                                    ]
+                                }
+                            ],
+                            "policy": {
+                                "timeout": "0.12:00:00",
+                                "retry": 0,
+                                "retryIntervalInSeconds": 30,
+                                "secureOutput": false,
+                                "secureInput": false
+                            },
+                            "typeProperties": {
+                                "source": {
+                                    "type": "FabricSqlDatabaseSource",
+                                    "additionalColumns": [
+                                        {
+                                            "name": "_ingested_at",
+                                            "value": {
+                                                "value": "@utcNow()",
+                                                "type": "Expression"
+                                            }
+                                        },
+                                        {
+                                            "name": "_run_id",
+                                            "value": {
+                                                "value": "@pipeline().RunId",
+                                                "type": "Expression"
+                                            }
+                                        }
+                                    ],
+                                    "sqlReaderQuery": {
+                                        "value": "@concat('SELECT * FROM erp.', item().table_source, if(equals(item().mode, 'complet'), '', concat(' WHERE ', item().colonne_watermark, ' > ''', item().dernier_watermark, ''' AND ', item().colonne_watermark, ' <= ''', activity('LireMax').output.firstRow.max_ts, '''')))",
+                                        "type": "Expression"
+                                    },
+                                    "queryTimeout": "02:00:00",
+                                    "partitionOption": "None",
+                                    "datasetSettings": {
+                                        "annotations": [],
+                                        "connectionSettings": {
+                                            "name": "erp_briqatlas",
+                                            "properties": {
+                                                "annotations": [],
+                                                "type": "FabricSqlDatabase",
+                                                "typeProperties": {
+                                                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa",
+                                                    "artifactId": "a06dc80b-5e3f-4c3c-9a27-d79afe14c9c0"
+                                                },
+                                                "externalReferences": {
+                                                    "connection": "4e4cc3e6-7826-44c5-9703-e56e84686ed1"
+                                                }
+                                            }
+                                        },
+                                        "type": "FabricSqlDatabaseTable",
+                                        "schema": []
+                                    }
+                                },
+                                "sink": {
+                                    "type": "LakehouseTableSink",
+                                    "tableActionOption": "Append",
+                                    "applyVOrder": false,
+                                    "enableTimestampNtz": false,
+                                    "datasetSettings": {
+                                        "annotations": [],
+                                        "linkedService": {
+                                            "name": "lh_sf360",
+                                            "properties": {
+                                                "annotations": [],
+                                                "type": "Lakehouse",
+                                                "typeProperties": {
+                                                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa",
+                                                    "artifactId": "6dcd7280-3d2e-4377-a3e6-ab69eb20ed78",
+                                                    "rootFolder": "Tables"
+                                                }
+                                            }
+                                        },
+                                        "type": "LakehouseTable",
+                                        "schema": [],
+                                        "typeProperties": {
+                                            "schema": "bronze",
+                                            "table": {
+                                                "value": "@item().table_source",
+                                                "type": "Expression"
+                                            }
+                                        }
+                                    }
+                                },
+                                "enableStaging": false,
+                                "translator": {
+                                    "type": "TabularTranslator",
+                                    "typeConversion": true,
+                                    "typeConversionSettings": {
+                                        "allowDataTruncation": true,
+                                        "treatBooleanAsNumber": false
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "name": "MajWatermark",
+                            "type": "SqlServerStoredProcedure",
+                            "dependsOn": [
+                                {
+                                    "activity": "Copier",
+                                    "dependencyConditions": [
+                                        "Succeeded"
+                                    ]
+                                }
+                            ],
+                            "policy": {
+                                "timeout": "0.12:00:00",
+                                "retry": 0,
+                                "retryIntervalInSeconds": 30,
+                                "secureOutput": false,
+                                "secureInput": false
+                            },
+                            "typeProperties": {
+                                "storedProcedureName": "ctl.maj_watermark",
+                                "storedProcedureParameters": {
+                                    "table_source": {
+                                        "value": {
+                                            "value": "@item().table_source",
+                                            "type": "Expression"
+                                        },
+                                        "type": "String"
+                                    },
+                                    "watermark": {
+                                        "value": {
+                                            "value": "@activity('LireMax').output.firstRow.max_ts",
+                                            "type": "Expression"
+                                        },
+                                        "type": "DateTime"
+                                    }
+                                }
+                            },
+                            "linkedService": {
+                                "name": "wh_gold",
+                                "properties": {
+                                    "annotations": [],
+                                    "type": "DataWarehouse",
+                                    "typeProperties": {
+                                        "endpoint": "hb7lpjrccgsubds4a7skvlmxim-afcs6yxgsngedfyphtot3jaqvi.datawarehouse.fabric.microsoft.com",
+                                        "artifactId": "7fcff3cf-d632-4a40-9b44-f8b55336184c",
+                                        "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "name": "AuditOK",
+                            "type": "SqlServerStoredProcedure",
+                            "dependsOn": [
+                                {
+                                    "activity": "MajWatermark",
+                                    "dependencyConditions": [
+                                        "Succeeded"
+                                    ]
+                                }
+                            ],
+                            "policy": {
+                                "timeout": "0.12:00:00",
+                                "retry": 0,
+                                "retryIntervalInSeconds": 30,
+                                "secureOutput": false,
+                                "secureInput": false
+                            },
+                            "typeProperties": {
+                                "storedProcedureName": "ctl.ecrire_audit",
+                                "storedProcedureParameters": {
+                                    "debut": {
+                                        "value": {
+                                            "value": "@activity('LireMax').ExecutionStartTime",
+                                            "type": "Expression"
+                                        },
+                                        "type": "DateTime"
+                                    },
+                                    "fin": {
+                                        "value": {
+                                            "value": "@utcNow()",
+                                            "type": "Expression"
+                                        },
+                                        "type": "DateTime"
+                                    },
+                                    "lignes_ecrites": {
+                                        "value": {
+                                            "value": "@coalesce(activity('Copier').output?.rowsCopied, activity('Copier').output.rowsRead)",
+                                            "type": "Expression"
+                                        },
+                                        "type": "Int64"
+                                    },
+                                    "lignes_lues": {
+                                        "value": {
+                                            "value": "@activity('Copier').output.rowsRead",
+                                            "type": "Expression"
+                                        },
+                                        "type": "Int64"
+                                    },
+                                    "lignes_rejetees": {
+                                        "value": "0",
+                                        "type": "Int64"
+                                    },
+                                    "message_erreur": {
+                                        "value": null,
+                                        "type": "String"
+                                    },
+                                    "objet": {
+                                        "value": {
+                                            "value": "@concat('bronze.', item().table_source)",
+                                            "type": "Expression"
+                                        },
+                                        "type": "String"
+                                    },
+                                    "run_id": {
+                                        "value": {
+                                            "value": "@pipeline().RunId",
+                                            "type": "Expression"
+                                        },
+                                        "type": "String"
+                                    },
+                                    "statut": {
+                                        "value": "OK",
+                                        "type": "String"
+                                    }
+                                }
+                            },
+                            "linkedService": {
+                                "name": "wh_gold",
+                                "properties": {
+                                    "annotations": [],
+                                    "type": "DataWarehouse",
+                                    "typeProperties": {
+                                        "endpoint": "hb7lpjrccgsubds4a7skvlmxim-afcs6yxgsngedfyphtot3jaqvi.datawarehouse.fabric.microsoft.com",
+                                        "artifactId": "7fcff3cf-d632-4a40-9b44-f8b55336184c",
+                                        "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "name": "AuditErreur",
+                            "type": "SqlServerStoredProcedure",
+                            "dependsOn": [
+                                {
+                                    "activity": "MajWatermark",
+                                    "dependencyConditions": [
+                                        "Failed",
+                                        "Skipped"
+                                    ]
+                                }
+                            ],
+                            "policy": {
+                                "timeout": "0.12:00:00",
+                                "retry": 0,
+                                "retryIntervalInSeconds": 30,
+                                "secureOutput": false,
+                                "secureInput": false
+                            },
+                            "typeProperties": {
+                                "storedProcedureName": "ctl.ecrire_audit",
+                                "storedProcedureParameters": {
+                                    "debut": {
+                                        "value": {
+                                            "value": "@activity('LireMax').ExecutionStartTime",
+                                            "type": "Expression"
+                                        },
+                                        "type": "DateTime"
+                                    },
+                                    "fin": {
+                                        "value": {
+                                            "value": "@utcNow()",
+                                            "type": "Expression"
+                                        },
+                                        "type": "DateTime"
+                                    },
+                                    "lignes_ecrites": {
+                                        "value": null,
+                                        "type": "Int64"
+                                    },
+                                    "lignes_lues": {
+                                        "value": null,
+                                        "type": "Int64"
+                                    },
+                                    "lignes_rejetees": {
+                                        "value": null,
+                                        "type": "Int64"
+                                    },
+                                    "message_erreur": {
+                                        "value": {
+                                            "value": "@concat(coalesce(activity('LireMax')?.error?.message, ''), coalesce(activity('Copier')?.error?.message, ''), coalesce(activity('MajWatermark')?.error?.message, ''))",
+                                            "type": "Expression"
+                                        },
+                                        "type": "String"
+                                    },
+                                    "objet": {
+                                        "value": {
+                                            "value": "@concat('bronze.', item().table_source)",
+                                            "type": "Expression"
+                                        },
+                                        "type": "String"
+                                    },
+                                    "run_id": {
+                                        "value": {
+                                            "value": "@pipeline().RunId",
+                                            "type": "Expression"
+                                        },
+                                        "type": "String"
+                                    },
+                                    "statut": {
+                                        "value": "ERREUR",
+                                        "type": "String"
+                                    }
+                                }
+                            },
+                            "linkedService": {
+                                "name": "wh_gold",
+                                "properties": {
+                                    "annotations": [],
+                                    "type": "DataWarehouse",
+                                    "typeProperties": {
+                                        "endpoint": "hb7lpjrccgsubds4a7skvlmxim-afcs6yxgsngedfyphtot3jaqvi.datawarehouse.fabric.microsoft.com",
+                                        "artifactId": "7fcff3cf-d632-4a40-9b44-f8b55336184c",
+                                        "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        ],
+        "lastPublishTime": "2026-12-23T15:38:32Z"
+    }
+}
