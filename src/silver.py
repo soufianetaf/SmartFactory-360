@@ -23,8 +23,12 @@ def derniere_version(brut: DataFrame, cle: list[str]) -> DataFrame:
     return brut.withColumn("_rang", F.row_number().over(fenetre)).where("_rang = 1").drop("_rang")
 
 
-def fusionner(spark: SparkSession, source: DataFrame, table: str, cle: list[str]) -> int:
-    """MERGE : met à jour les lignes connues, ajoute les nouvelles. Renvoie le nombre de lignes de la table."""
+def fusionner(spark: SparkSession, source: DataFrame, table: str, cle: list[str],
+              mettre_a_jour: bool = True) -> int:
+    """MERGE : met à jour les lignes connues, ajoute les nouvelles. Renvoie le nombre de lignes de la table.
+
+    mettre_a_jour=False : ajoute seulement les nouvelles, pour des mesures qui ne changent jamais.
+    """
     if not spark.catalog.tableExists(table):
         source.write.format("delta").saveAsTable(table)
     else:
@@ -33,8 +37,10 @@ def fusionner(spark: SparkSession, source: DataFrame, table: str, cle: list[str]
         meme_ligne = reduce(lambda a, b: a & b, [F.col(f"t.{c}") == F.col(f"s.{c}") for c in cle])
         # Une version plus ancienne ne doit jamais remplacer une version plus récente
         plus_recent = F.expr("s.updated_at >= t.updated_at") if "updated_at" in source.columns else None
-        (DeltaTable.forName(spark, table).alias("t").merge(source.alias("s"), meme_ligne)
-         .whenMatchedUpdateAll(plus_recent).whenNotMatchedInsertAll().execute())
+        fusion = DeltaTable.forName(spark, table).alias("t").merge(source.alias("s"), meme_ligne)
+        if mettre_a_jour:
+            fusion = fusion.whenMatchedUpdateAll(plus_recent)
+        fusion.whenNotMatchedInsertAll().execute()
 
     resultat = spark.read.table(table)
     lignes = resultat.count()
