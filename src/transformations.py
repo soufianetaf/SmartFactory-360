@@ -115,3 +115,14 @@ def surchauffe_par_lot(capteurs: DataFrame, lots: DataFrame, produits: DataFrame
             .agg(F.count("m.event_id").alias("nb_mesures"),
                  (F.count(F.when(ecart > marge_c, 1)) * pas_min).alias("minutes_surchauffe"),
                  F.round(F.max(ecart), 1).alias("ecart_max_c")))
+
+
+def nettoyer_maintenance(brut: DataFrame) -> DataFrame:
+    """Ordres de maintenance : une ligne par ordre, avec les bons types."""
+    techniques = [c for c in brut.columns if c.startswith("_")]
+    return _dedoublonner(brut, "ordre_id").select(
+        F.trim("ordre_id").alias("ordre_id"), F.trim("four_id").alias("four_id"), F.upper(F.trim("type")).alias("type"),
+        _date("date_ouverture").alias("date_ouverture"),
+        F.expr("try_cast(trim(duree_min) AS INT)").alias("duree_min"),
+        F.expr("try_cast(replace(trim(cout_mad), ',', '.') AS DECIMAL(12,2))").alias("cout_mad"),
+        "commentaire", *techniques)
