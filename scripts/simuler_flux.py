@@ -1,8 +1,8 @@
 """Simule les capteurs des fours et envoie les mesures vers un Eventstream (custom endpoint, protocole Event Hub).
 
-Test local :  python generateur/simuler_flux.py --dry-run --messages 12 --intervalle 0
+Test local :  python scripts/simuler_flux.py --dry-run --messages 12 --intervalle 0
 Envoi réel :  définir EVENTSTREAM_CONNECTION et EVENTSTREAM_NAME, puis
-              python generateur/simuler_flux.py --incident F03 --incident-apres 60
+              python scripts/simuler_flux.py --incident F03 --incident-apres 60
 """
 import argparse
 import json

@@ -1,0 +1,31 @@
+// Eventhouse eh_fours : nettoyage des mesures à l'arrivée et détection de la surchauffe
+// Exécuter chaque commande séparément : la sélectionner, puis Run.
+
+// 1. Table brute : l'Eventstream écrit ici, sans rien corriger
+.create-merge table capteurs_brut (event_id: string, four_id: string, event_time: datetime, temperature: real, unite: string, consigne_c: real, humidite_pct: real, vibration_mm_s: real)
+
+// 2. Table propre
+.create-merge table capteurs (event_id: string, four_id: string, event_time: datetime, temperature_c: real, consigne_c: real, ecart_c: real, vibration_mm_s: real)
+
+// 3. Règles de nettoyage : les mêmes que dans Silver (Fahrenheit converti, température vide écartée)
+.create-or-alter function nettoyer_capteurs() {
+    capteurs_brut
+    | where isnotnull(temperature)
+    | extend temperature_c = iff(unite == "F", (temperature - 32) * 5 / 9, temperature)
+    | project event_id, four_id, event_time, temperature_c, consigne_c, ecart_c = temperature_c - consigne_c, vibration_mm_s
+}
+
+// 4. À chaque arrivée dans capteurs_brut, la fonction remplit capteurs automatiquement
+.alter table capteurs policy update @'[{"IsEnabled": true, "Source": "capteurs_brut", "Query": "nettoyer_capteurs()", "IsTransactional": true}]'
+
+// 5. Garder 90 jours de mesures
+.alter-merge table capteurs policy retention softdelete = 90d
+
+// 6. Requête d'alerte, utilisée par Activator : une ligne par four en danger, rien si tout va bien
+// La moyenne et le minimum de 6 mesures évitent une alerte sur une seule valeur bizarre
+capteurs
+| where event_time > ago(2m)
+| summarize arg_max(event_time, *) by event_id  // retire les doublons
+| summarize ecart_moyen = round(avg(ecart_c), 1), vibration = round(avg(vibration_mm_s), 2), mesures = count() by four_id
+| where mesures >= 6 and (ecart_moyen > 25 or vibration > 3.3)
+| extend niveau = iff(ecart_moyen > 25, "CRITIQUE : surchauffe", "ATTENTION : vibration anormale")
