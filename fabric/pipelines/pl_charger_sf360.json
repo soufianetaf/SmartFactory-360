@@ -1,0 +1,255 @@
+{
+    "name": "pl_charger_sf360",
+    "objectId": "34e9846c-718a-4c87-9332-5603aec14e4a",
+    "properties": {
+        "activities": [
+            {
+                "name": "IngererERP",
+                "type": "InvokePipeline",
+                "dependsOn": [],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 0,
+                    "retryIntervalInSeconds": 30,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "waitOnCompletion": true,
+                    "operationType": "InvokeFabricPipeline",
+                    "pipelineId": "002905db-b5a3-4a59-b4b5-d5ee960db22d",
+                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                },
+                "externalReferences": {
+                    "connection": "1cff55f1-f89c-4412-a28b-c6f454555ee5"
+                }
+            },
+            {
+                "name": "BronzeFichiers",
+                "type": "TridentNotebook",
+                "dependsOn": [
+                    {
+                        "activity": "IngererERP",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 2,
+                    "retryIntervalInSeconds": 60,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "notebookId": "177e088a-8b86-42c1-b4ba-3195b95d9cfa",
+                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa",
+                    "parameters": {
+                        "run_id": {
+                            "value": {
+                                "value": "@pipeline().RunId",
+                                "type": "Expression"
+                            },
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            {
+                "name": "SilverErp",
+                "type": "TridentNotebook",
+                "dependsOn": [
+                    {
+                        "activity": "BronzeFichiers",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 2,
+                    "retryIntervalInSeconds": 60,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "notebookId": "432793f5-0be2-4cea-9cde-3501c451348b",
+                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                }
+            },
+            {
+                "name": "SilverQualite",
+                "type": "TridentNotebook",
+                "dependsOn": [
+                    {
+                        "activity": "SilverErp",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 2,
+                    "retryIntervalInSeconds": 60,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "notebookId": "460efe45-c4ce-4acb-aaf6-ed25dabccafd",
+                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                }
+            },
+            {
+                "name": "SilverCapteurs",
+                "type": "TridentNotebook",
+                "dependsOn": [
+                    {
+                        "activity": "SilverQualite",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 2,
+                    "retryIntervalInSeconds": 60,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "notebookId": "13ea8553-170b-45cf-936a-765460e14b30",
+                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                }
+            },
+            {
+                "name": "SilverMaintenance",
+                "type": "TridentNotebook",
+                "dependsOn": [
+                    {
+                        "activity": "SilverCapteurs",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 2,
+                    "retryIntervalInSeconds": 60,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "notebookId": "fd2ecd26-0fbe-497b-b2d5-ff2e6e0a1ede",
+                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                }
+            },
+            {
+                "name": "RafraichirSQL",
+                "type": "RefreshSqlEndpoint",
+                "dependsOn": [
+                    {
+                        "activity": "SilverMaintenance",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 2,
+                    "retryIntervalInSeconds": 60,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "sqlEndpointId": "b6bca252-01d9-45e2-b83f-9a457f3d71ac",
+                    "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa",
+                    "recreateTables": false
+                },
+                "externalReferences": {
+                    "connection": "b298c98d-3c8e-4b66-8237-0e19d7c2a354"
+                }
+            },
+            {
+                "name": "GoldDimensions",
+                "type": "SqlServerStoredProcedure",
+                "dependsOn": [
+                    {
+                        "activity": "RafraichirSQL",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 2,
+                    "retryIntervalInSeconds": 60,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "storedProcedureName": {
+                        "value": "gold.charger_dimensions",
+                        "type": "Expression"
+                    }
+                },
+                "linkedService": {
+                    "name": "wh_gold",
+                    "properties": {
+                        "annotations": [],
+                        "type": "DataWarehouse",
+                        "typeProperties": {
+                            "endpoint": "hb7lpjrccgsubds4a7skvlmxim-afcs6yxgsngedfyphtot3jaqvi.datawarehouse.fabric.microsoft.com",
+                            "artifactId": "7fcff3cf-d632-4a40-9b44-f8b55336184c",
+                            "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                        }
+                    }
+                }
+            },
+            {
+                "name": "GoldFaits",
+                "type": "SqlServerStoredProcedure",
+                "dependsOn": [
+                    {
+                        "activity": "GoldDimensions",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "timeout": "0.12:00:00",
+                    "retry": 2,
+                    "retryIntervalInSeconds": 60,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "storedProcedureName": {
+                        "value": "gold.charger_faits",
+                        "type": "Expression"
+                    }
+                },
+                "linkedService": {
+                    "name": "wh_gold",
+                    "properties": {
+                        "annotations": [],
+                        "type": "DataWarehouse",
+                        "typeProperties": {
+                            "endpoint": "hb7lpjrccgsubds4a7skvlmxim-afcs6yxgsngedfyphtot3jaqvi.datawarehouse.fabric.microsoft.com",
+                            "artifactId": "7fcff3cf-d632-4a40-9b44-f8b55336184c",
+                            "workspaceId": "622f4501-93e6-414c-970f-3cdd3da410aa"
+                        }
+                    }
+                }
+            }
+        ],
+        "lastPublishTime": "2026-12-28T16:29:24Z"
+    }
+}
