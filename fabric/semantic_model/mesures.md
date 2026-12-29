@@ -70,3 +70,13 @@ RETURN
             * (fact_production[taux_rebut] - taux_normal)
     )
 ```
+
+Les deux mesures suivantes comparent les lots normaux et les lots en surchauffe dans un même graphique.
+
+```dax
+Rebut lots normaux = CALCULATE([Taux de rebut], fact_production[minutes_surchauffe] = 0)
+```
+
+```dax
+Rebut lots en surchauffe = CALCULATE([Taux de rebut], fact_production[minutes_surchauffe] > 0)
+```
