@@ -1,0 +1,72 @@
+# Modèle Power BI `sm_sf360`
+
+Modèle Direct Lake sur `wh_gold`. Les calculs sont écrits une seule fois, ici et dans le modèle.
+
+## Relations
+
+Toutes sont de type plusieurs à un (`*:1`), avec un filtre simple, de la dimension vers le fait.
+
+| Fait | Colonnes reliées à la dimension du même nom |
+|---|---|
+| `fact_ventes` | `date_key`, `client_key`, `produit_key`, `statut_key` |
+| `fact_production` | `date_key`, `four_key`, `produit_key`, `defaut_key` |
+| `fact_maintenance` | `date_key`, `four_key` |
+| `fact_four_heure` | `date_key`, `four_key` |
+
+## Mesures de `fact_ventes`
+
+Seules les commandes livrées comptent : une commande annulée n'est pas un revenu.
+
+```dax
+CA livré = CALCULATE(SUM(fact_ventes[montant_mad]), dim_statut[statut] = "LIVREE")
+```
+
+## Mesures de `fact_production`
+
+```dax
+Lots produits = COUNTROWS(fact_production)
+```
+
+```dax
+Lots en surchauffe = CALCULATE([Lots produits], fact_production[minutes_surchauffe] > 0)
+```
+
+```dax
+Coût total = SUM(fact_production[cout_matiere_mad]) + SUM(fact_production[cout_energie_mad]) + SUM(fact_production[cout_main_oeuvre_mad])
+```
+
+Le taux est pondéré par la quantité : un gros lot compte plus qu'un petit. Les lots sans contrôle valide sont exclus, pas comptés à 0 %.
+
+```dax
+Taux de rebut =
+VAR lots_controles = FILTER(fact_production, NOT ISBLANK(fact_production[taux_rebut]))
+RETURN
+    DIVIDE(
+        SUMX(lots_controles, fact_production[quantite_lancee] * fact_production[taux_rebut]),
+        SUMX(lots_controles, fact_production[quantite_lancee])
+    )
+```
+
+```dax
+Coût pièce conforme =
+VAR lots_controles = FILTER(fact_production, NOT ISBLANK(fact_production[taux_rebut]))
+RETURN
+    DIVIDE(
+        SUMX(lots_controles, fact_production[cout_matiere_mad] + fact_production[cout_energie_mad] + fact_production[cout_main_oeuvre_mad]),
+        SUMX(lots_controles, fact_production[quantite_lancee] * (1 - fact_production[taux_rebut]))
+    )
+```
+
+Coût du rebut en trop dans les lots en surchauffe, comparé au taux moyen de tous les lots normaux.
+
+```dax
+Coût de la surchauffe =
+VAR taux_normal =
+    CALCULATE(AVERAGE(fact_production[taux_rebut]), ALL(fact_production), fact_production[minutes_surchauffe] = 0)
+RETURN
+    SUMX(
+        FILTER(fact_production, fact_production[minutes_surchauffe] > 0 && NOT ISBLANK(fact_production[taux_rebut])),
+        (fact_production[cout_matiere_mad] + fact_production[cout_energie_mad] + fact_production[cout_main_oeuvre_mad])
+            * (fact_production[taux_rebut] - taux_normal)
+    )
+```
