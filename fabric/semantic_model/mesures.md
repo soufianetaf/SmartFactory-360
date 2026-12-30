@@ -80,3 +80,15 @@ Rebut lots normaux = CALCULATE([Taux de rebut], fact_production[minutes_surchauf
 ```dax
 Rebut lots en surchauffe = CALCULATE([Taux de rebut], fact_production[minutes_surchauffe] > 0)
 ```
+
+## Sécurité par usine (RLS)
+
+Un rôle par usine. Le filtre sur `dim_four` se propage à la production, à la maintenance et aux mesures horaires. Les ventes ne sont liées à aucune usine : elles sont donc cachées aux responsables d'usine.
+
+| Rôle | Règle sur `dim_four` | Règle sur `fact_ventes` |
+|---|---|---|
+| `usine_settat` | `[usine_id] = "U01"` | `FALSE()` |
+| `usine_meknes` | `[usine_id] = "U02"` | `FALSE()` |
+| `usine_agadir` | `[usine_id] = "U03"` | `FALSE()` |
+
+Les rôles ne filtrent que les personnes en lecture (Viewer). La règle est dans le modèle, et non en SQL, pour ne pas faire basculer Direct Lake vers DirectQuery. Le masquage de `dim_client` provoque ce basculement pour les requêtes sur les clients : c'est accepté, car la table est petite.
