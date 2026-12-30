@@ -21,11 +21,19 @@
 // 5. Garder 90 jours de mesures
 .alter-merge table capteurs policy retention softdelete = 90d
 
-// 6. Requête d'alerte, utilisée par Activator : une ligne par four en danger, rien si tout va bien
+// 6. Relier chaque champ JSON à sa colonne, une fois la destination de l'Eventstream configurée.
+// Vu en test : l'assistant avait rangé la consigne dans une nouvelle colonne, consigne_c_1, et consigne_c restait vide.
+// Vérifier le nom avec : .show table capteurs_brut ingestion json mappings
+.create-or-alter table capteurs_brut ingestion json mapping "capteurs_brut_mapping" '[{"column": "event_id", "Properties": {"Path": "$.event_id"}}, {"column": "four_id", "Properties": {"Path": "$.four_id"}}, {"column": "event_time", "Properties": {"Path": "$.event_time"}}, {"column": "temperature", "Properties": {"Path": "$.temperature"}}, {"column": "unite", "Properties": {"Path": "$.unite"}}, {"column": "consigne_c", "Properties": {"Path": "$.consigne_c"}}, {"column": "humidite_pct", "Properties": {"Path": "$.humidite_pct"}}, {"column": "vibration_mm_s", "Properties": {"Path": "$.vibration_mm_s"}}]'
+
+// 7. Requête d'alerte, utilisée par Activator : une ligne par four en danger, rien si tout va bien
 // La moyenne et le minimum de 6 mesures évitent une alerte sur une seule valeur bizarre
 capteurs
 | where event_time > ago(2m)
 | summarize arg_max(event_time, *) by event_id  // retire les doublons
 | summarize ecart_moyen = round(avg(ecart_c), 1), vibration = round(avg(vibration_mm_s), 2), mesures = count() by four_id
-| where mesures >= 6 and (ecart_moyen > 25 or vibration > 3.3)
-| extend niveau = iff(ecart_moyen > 25, "CRITIQUE : surchauffe", "ATTENTION : vibration anormale")
+| where mesures >= 6 and (ecart_moyen > 25 or vibration > 3.3 or isnan(ecart_moyen))
+| extend niveau = case(
+    isnan(ecart_moyen), "ERREUR : consigne absente, surchauffe impossible à détecter",
+    ecart_moyen > 25, "CRITIQUE : surchauffe",
+    "ATTENTION : vibration anormale")
